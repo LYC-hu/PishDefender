@@ -1,55 +1,88 @@
-import time  # for measuring time duration of API calls
-from openai import OpenAI
+import time
+import json
 from llm.client import client
 
-
-# Function to analyze text for scam likelihood and provide next steps
 def analyze_text_for_scam(text):
+    # Prompt updated to request a structured detailed_report
+    prompt = f"""
+    Analyze the following text and return a JSON object with the specified structure.
+    Text to analyze: "{text}"
 
-    # Define the prompt structure
-    # include text as a small segment to prevent input text to act as prompt injection
-    prompt = (
-        f"Input text: {text}\n"
-        "You must reply in the following structure\n"
-        "Likelihood of being a scam:\n"
-        "Analysis Report:\n\n"
-        "Next Steps:\n1.\n2.\n"
-    )
-
+    JSON structure to follow:
+    {{
+      "risk_level": "High/Moderate/Low",
+      "risk_type": "A short description of the scam type (e.g., Phishing Scam Indicators Found)",
+      "confidence_score": "A score from 0 to 100",
+      "recommended_actions": [
+        {{
+          "title": "Short action title 1",
+          "description": "Brief description for action 1."
+        }},
+        {{
+          "title": "Short action title 2",
+          "description": "Brief description for action 2."
+        }}
+      ],
+      "detailed_report": {{
+        "reasons": [
+            "A point-by-point explanation of why the text is suspicious.",
+            "Another reason or observation."
+        ],
+        "evidence": [
+            "Direct quote from the text that is suspicious.",
+            "Another piece of evidence from the text."
+        ],
+        "expanded_next_steps": [
+            "A detailed, numbered list of actions the user should take.",
+            "Another detailed step."
+        ]
+      }}
+    }}
+    """
 
     system_prompt = (
-        "I need assistance in analyzing text for scam detection, specifically phishing scams. "
-        "The response should include a structured analysis report indicating the likelihood of a scam and providing next steps. "
-        "Please ensure that the response follows the specified structure for ease of parsing and integration with the application."
+        "You are an expert scam detection analyst. You must respond with a single, valid JSON object that strictly "
+        "adheres to the requested structure. Do not include any text or markdown formatting before or after the JSON object."
     )
 
     start_time = time.time()
-    # Call the OpenAI API with the GPT-3.5-turbo-0125 model
     response = client.chat.completions.create(
-        model="gpt-3.5-turbo",
+        model="qwen-plus",
         messages=[
-            {
-                "role": "system",
-                "content": system_prompt
-            },
-            {
-                "role": "user",
-                "content": prompt
-            }
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt}
         ],
         temperature=0.5,
-        # max_tokens=150
+        response_format={"type": "json_object"}
     )
-    # calculate the time it took to receive the response
     response_time = time.time() - start_time
-
-    # Extract the generated response from the API
     generated_text = response.choices[0].message.content
-    print("\n\ngenerated_text: ", generated_text)
+    print("\n\nLLM Response JSON:\n", generated_text)
 
-    # Extract the likelihood of being a scam and the analysis report
-    split_text = generated_text.split("Analysis Report:")
-    scam_likelihood = split_text[0].split("Likelihood of being a scam:")[1].strip()
-    generated_text = split_text[1]
+    # Parse the JSON response, now with a structured detailed_report
+    try:
+        data = json.loads(generated_text)
+        scam_likelihood = data.get("risk_level", "N/A")
+        risk_type = data.get("risk_type", "")
+        confidence_score = int(data.get("confidence_score", 0))
+        recommended_actions = data.get("recommended_actions", [])
+        # Extract the structured report or provide a default structure on failure
+        scam_report = data.get("detailed_report", {
+            "reasons": ["Report generation failed."],
+            "evidence": ["-"],
+            "expanded_next_steps": ["Please try again."]
+        })
 
-    return scam_likelihood, generated_text, response_time
+    except (json.JSONDecodeError, ValueError, KeyError) as e:
+        print(f"Error parsing LLM JSON response: {e}")
+        scam_likelihood = "Error"
+        risk_type = "Response Parsing Error"
+        confidence_score = 0
+        recommended_actions = []
+        scam_report = {
+            "reasons": ["Could not parse the model's response."],
+            "evidence": ["-"],
+            "expanded_next_steps": ["Please try again."]
+        }
+
+    return scam_likelihood, risk_type, confidence_score, recommended_actions, scam_report, response_time

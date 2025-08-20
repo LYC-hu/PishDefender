@@ -1,5 +1,6 @@
 import streamlit as st
 import time
+import base64
 from llm.textgenerator import generate_possible_text
 
 def get_question():
@@ -10,72 +11,83 @@ def get_question():
     return risk, generated_text, explanation
 
 def initialize_session_state():
-    session_state = st.session_state
-    session_state.form_count = 0
-    session_state.quiz_data = get_question()
-    
+    if 'quiz_data' not in st.session_state:
+        st.session_state.quiz_data = None
+    if 'form_count' not in st.session_state:
+        st.session_state.form_count = 0
+    if 'start_quiz' not in st.session_state:
+        st.session_state.start_quiz = False
+
 def is_correct_ans(user_choice, correct_answer):
-    if user_choice.lower() in correct_answer.lower():
-        return True
-    else:
-        return False
+    return user_choice.lower() in correct_answer.lower()
 
 def sub_feature():
-    st.subheader('Test your scam detecting skills', divider='rainbow')
-    caption = (
-        "Ready to Put Your Phishing Scam Radar to the Test? Dive into Our Interactive Educational Quiz Section! "
-        "Here, you'll embark on a journey of discovery, where real-world scenarios challenge your ability to spot phishing attempts. "
-        "Learn to distinguish between genuine communications and deceptive tactics, empowering yourself to safeguard your online presence."
-    )
-    st.info(caption)    
+    st.title('🎓 Education Quiz')
+    st.markdown("Test your scam-spotting skills! Can you identify the risk in these real-world scenarios?")
+    st.markdown("---")
 
-    if st.button("Generate Question", type="primary") or 'form_count' in st.session_state:
+    initialize_session_state()
 
-        if 'form_count' not in st.session_state or 'quiz_data' not in st.session_state:
-            progress_bar = st.progress(0)
-            progress_text = "Generating... Please wait..."
+    if not st.session_state.start_quiz:
+        # Center the image and button using a single container with custom CSS
+        st.markdown(
+            """
+            <style>
+            .center-container {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True
+        )
+        
+        with st.container():
+            st.markdown('<div class="center-container">', unsafe_allow_html=True)
+            st.image("education.png")
+            if st.button("🚀 Start Quiz", type="primary"):
+                st.session_state.start_quiz = True
+                st.rerun()
+            st.markdown('</div>', unsafe_allow_html=True)
 
-            for i in range(69):
-                time.sleep(0.07)
-                progress_bar.progress(i + 1)
-            
-            progress_bar.progress(70, progress_text)
-            initialize_session_state()
-            for i in range(30):
-                time.sleep(0.07)
-                progress_bar.progress(i + 71, progress_text)
-            progress_bar.progress(100, "Quiz Initialised")
-            
-        if not st.session_state.quiz_data:
-            st.session_state.quiz_data=get_question()
+    else:
+        # --- Quiz Interface ---
+        if st.session_state.quiz_data is None:
+            with st.spinner("Generating your first question..."):
+                st.session_state.quiz_data = get_question()
+
+        col1, col2 = st.columns([3, 1])
+        with col2:
+            if st.button("🔄 New Question", use_container_width=True):
+                with st.spinner("Fetching a new scenario..."):
+                    st.session_state.quiz_data = get_question()
+                    st.session_state.form_count += 1
+                    st.rerun()
 
         quiz_data = st.session_state.quiz_data
         ans, qn, explanation = quiz_data
 
-        st.markdown(f"Question:")
-        lines = qn.split("\n")
-        for line in lines:
-            st.write(line)
-        
-        form = st.form(key=f"quiz_form_{st.session_state.form_count}")
-        user_choice = form.radio("What risk level aligns most accurately with the provided extract?", ("High", "Moderate", "Low"))
-        submitted = form.form_submit_button("Submit your answer")
-        
-        if submitted:
-            if is_correct_ans(user_choice, ans):
-                st.success("Correct")
-                st.balloons()
-            else:
-                st.error("Incorrect")
-            st.markdown(f"Explanation: {explanation}")
+        with st.container(border=True):
+            st.markdown("#### Scenario:")
+            indented_qn = qn.replace('\\n', '\\n> ')
+            st.markdown(f"> {indented_qn}")
+            st.markdown("---")
 
-            session_state = st.session_state
-            session_state.quiz_data= get_question()
-
-            another_question = st.button("Another question")
+            form = st.form(key=f"quiz_form_{st.session_state.form_count}")
+            user_choice = form.radio(
+                "**Based on the scenario, what is the risk level?**",
+                ("High", "Moderate", "Low"),
+                horizontal=True
+            )
+            submitted = form.form_submit_button("✅ Submit Answer")
             
-            if another_question:
-                time.sleep(3)
-                st.session_state.form_count += 1
-            else:
-                st.stop()
+            if submitted:
+                if is_correct_ans(user_choice, ans):
+                    st.success("Correct! Well done.")
+                    st.balloons()
+                else:
+                    st.error(f"Incorrect. The correct answer is: **{ans.capitalize()}**")
+                
+                with st.expander("**View Detailed Explanation**", expanded=True):
+                    st.info(explanation)

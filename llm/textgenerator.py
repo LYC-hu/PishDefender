@@ -2,6 +2,7 @@ from openai import OpenAI
 import random
 import re
 from llm.client import client
+import json
 
 def generate_possible_text():
 
@@ -51,7 +52,7 @@ def generate_possible_text():
 
     # Call the OpenAI API with the GPT-3.5-turbo-0125 model
     response = client.chat.completions.create(
-        model="gpt-3.5-turbo",
+        model="qwen-plus",
         messages=[
             {
                 "role": "system",
@@ -81,3 +82,58 @@ def generate_possible_text():
     
 
     return {"risk": scam_likelihood, "generated_text": generated_text, "explanation": explanation}
+
+
+def generate_quiz_from_text(text):
+    """Generates a new quiz scenario based on the provided text."""
+    
+    prompt = f"""
+    Based on the following text, create a new, fictional but related quiz scenario.
+    The new scenario should use similar phishing techniques or themes found in the original text, but be a completely different story.
+    
+    Original Text:
+    ---
+    {text}
+    ---
+
+    Your task is to return a JSON object with the following structure:
+    {{
+      "risk": "High/Moderate/Low",
+      "generated_text": "The full text of the new fictional scenario (e.g., an email body, a text message).",
+      "explanation": "A detailed explanation of why the new scenario has the assigned risk level, pointing out the suspicious elements."
+    }}
+    """
+
+    system_prompt = (
+        "You are a creative security educator. Your goal is to generate a new, educational phishing scenario based on a real example. "
+        "The new scenario should be distinct but inspired by the original. "
+        "You must respond with a single, valid JSON object and nothing else."
+    )
+
+    response = client.chat.completions.create(
+        model="qwen-plus",
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt}
+        ],
+        temperature=0.7, # Higher temperature for more creative scenarios
+        response_format={"type": "json_object"}
+    )
+    
+    generated_text = response.choices[0].message.content
+    print("\n\nGenerated Quiz JSON:\n", generated_text)
+
+    try:
+        data = json.loads(generated_text)
+        return {
+            "risk": data.get("risk", "N/A"),
+            "generated_text": data.get("generated_text", "Failed to generate scenario."),
+            "explanation": data.get("explanation", "Failed to generate explanation.")
+        }
+    except (json.JSONDecodeError, KeyError) as e:
+        print(f"Error parsing quiz generation response: {e}")
+        return {
+            "risk": "Error",
+            "generated_text": "Could not parse the model's response.",
+            "explanation": "An error occurred during generation."
+        }
